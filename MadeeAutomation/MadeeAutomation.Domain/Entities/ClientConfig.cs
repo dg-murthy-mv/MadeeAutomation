@@ -126,7 +126,7 @@ public class ClientConfig
 
     // ---- Plan / subscription (see Domain/Billing/Plans.cs) ----
 
-    /// <summary>New clients start on a 15-day trial. Clients from before plans existed are Demo (no limits).</summary>
+    /// <summary>New clients start on a 30-day free trial (the 1-month pilot). Clients from before plans existed are Demo (no limits).</summary>
     public PlanTier Plan { get; set; } = PlanTier.Trial;
 
     public BillingCycle? BillingCycle { get; set; }
@@ -161,6 +161,35 @@ public class ClientConfig
     /// <summary>Review links go out when switched on, ratings run (plan + setting) and at least one link is set.</summary>
     public bool UsesReviewRequests =>
         ReviewRequestsEnabled && UsesFeedback && (!string.IsNullOrWhiteSpace(GoogleReviewUrl) || !string.IsNullOrWhiteSpace(FacebookReviewUrl));
+
+    // ---- Privacy: what happens to customer data after a client leaves (see Domain/Privacy/DataRetention.cs) ----
+
+    /// <summary>
+    /// When the client was set to Cancelled. Customer data (messages, bookings, orders, ratings...) is
+    /// permanently deleted DataRetention.DaysAfterCancel days later. Cleared when the client comes back.
+    /// </summary>
+    public DateTime? CancelledAtUtc { get; set; }
+
+    /// <summary>When that deletion ran. Cleared when the client comes back, so a later cancellation deletes again.</summary>
+    public DateTime? DataDeletedAtUtc { get; set; }
+
+    /// <summary>
+    /// Keeps the cancellation clock right whenever Status is set: starts it on the switch to Cancelled,
+    /// keeps the first date if it is saved again as Cancelled, and stops it (and the "deleted" mark) when
+    /// the client is no longer cancelled.
+    /// </summary>
+    public void TrackCancellation(DateTime utcNow)
+    {
+        if (Status == ClientStatus.Cancelled)
+        {
+            CancelledAtUtc ??= utcNow;
+        }
+        else
+        {
+            CancelledAtUtc = null;
+            DataDeletedAtUtc = null;
+        }
+    }
 
     public bool MerkaiIntegrationEnabled { get; set; }
     public bool PosFirstIntegrationEnabled { get; set; }

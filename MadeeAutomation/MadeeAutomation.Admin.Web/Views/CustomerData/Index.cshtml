@@ -1,0 +1,122 @@
+@model CustomerDataPageModel
+@using MadeeAutomation.Application.Abstractions
+@{
+    var client = Model.Client;
+    ViewData["Title"] = $"Customer data - {client.ClientName}";
+    string Local(DateTime utc) => LocalTime.ToLocal(utc, client.TimeZoneId).ToString("d MMM yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+    string LocalDay(DateTime utc) => LocalTime.ToLocal(utc, client.TimeZoneId).ToString("ddd d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+}
+
+<div class="mv-page-header">
+    <div>
+        <h2>Customer data</h2>
+        <div class="mv-subtle"><partial name="_ClientCrumb" model="client" /> &middot; privacy requests: find and permanently delete one customer's data</div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a class="btn btn-outline-secondary" asp-controller="Clients" asp-action="Details" asp-route-id="@client.Id">Back to client</a>
+    </div>
+</div>
+
+@if (client.DataDeletedAtUtc is { } deletedAt)
+{
+    <div class="alert alert-secondary" data-testid="retention-done">
+        All customer data of this client was permanently deleted on <strong>@LocalDay(deletedAt)</strong>
+        (@MadeeAutomation.Domain.Privacy.DataRetention.DaysAfterCancel days after it was cancelled).
+    </div>
+}
+else if (Model.DeleteOnUtc is { } deleteOn)
+{
+    <div class="alert alert-warning" data-testid="retention-warning">
+        This client is <strong>cancelled</strong>. All its customer data will be permanently deleted on
+        <strong data-testid="retention-date">@LocalDay(deleteOn)</strong>. To keep it, set the status back to Trial or Active.
+    </div>
+}
+
+<form method="get" asp-action="Index" class="mv-card mv-card-body mb-4" data-testid="customer-search-form">
+    <input type="hidden" name="clientConfigId" value="@client.Id" />
+    <label for="q" class="form-label fw-semibold">Find the customer</label>
+    <div class="input-group">
+        <input id="q" name="q" value="@Model.Query" class="form-control" maxlength="200" autocomplete="off"
+               placeholder="Name, phone number, or chat id" data-testid="customer-search" />
+        <button type="submit" class="btn btn-primary" data-testid="customer-search-go">Search</button>
+    </div>
+    <div class="form-text">
+        Use what the customer gave in their request: their name, phone number (any format), or the id shown in
+        Execution Logs and Inbound events (LINE user id, WhatsApp number, Messenger id). Bookings your staff typed in
+        are found by the name or phone on the booking.
+    </div>
+</form>
+
+@if (Model.Searched && Model.Matches.Count == 0 && Model.Query!.Length >= 2)
+{
+    <div class="alert alert-info" data-testid="customer-none">No customer of @client.ClientName matches "@Model.Query".</div>
+}
+
+@foreach (var m in Model.Matches)
+{
+    var key = m.Key;
+    var source = key.IsChatCustomer ? Channels.DisplayName(key.Channel) : "Added by staff (walk-in / phone)";
+    <div class="mv-card mv-card-body mb-3" data-testid="customer-match" data-channel="@key.Channel" data-customer="@key.CustomerId">
+        <div class="d-flex justify-content-between flex-wrap gap-2">
+            <div>
+                <div class="fw-semibold" data-testid="customer-names">@(m.Names.Count > 0 ? string.Join(" / ", m.Names) : "(no name)")</div>
+                <div class="small mv-subtle">
+                    @source
+                    @if (key.IsChatCustomer) { <text> &middot; id <code data-testid="customer-id">@key.CustomerId</code></text> }
+                    @if (m.Phones.Count > 0) { <text> &middot; phone @string.Join(", ", m.Phones)</text> }
+                    @if (m.LastSeenUtc is { } seen) { <text> &middot; last seen @Local(seen)</text> }
+                </div>
+            </div>
+            <div class="small text-end" data-testid="customer-counts">@m.Counts.Summary()</div>
+        </div>
+
+        @if (m.Counts.Total > 0)
+        {
+            <form method="post" asp-action="Delete" class="row g-2 align-items-end mt-2"
+                  onsubmit="return confirm('Permanently delete everything stored about this customer? This cannot be undone.');">
+                <input type="hidden" name="clientConfigId" value="@client.Id" />
+                <input type="hidden" name="token" value="@key.Token" />
+                <input type="hidden" name="q" value="@Model.Query" />
+                <div class="col-md-8">
+                    <label class="form-label small mb-1">Request reference (optional, kept in the record)</label>
+                    <input name="note" class="form-control form-control-sm" maxlength="300"
+                           placeholder="e.g. Email from the customer, 12 Dec 2026" data-testid="delete-note" />
+                </div>
+                <div class="col-md-4 text-md-end">
+                    <button type="submit" class="btn btn-sm btn-danger" data-testid="delete-customer">Delete this customer's data</button>
+                </div>
+            </form>
+        }
+    </div>
+}
+
+<div class="mv-card mt-4">
+    <div class="mv-card-body pb-2">
+        <h5 class="mv-section-title mb-1">Deletion record</h5>
+        <div class="small mv-subtle">Proof of what was deleted and when. It keeps no customer details: customers appear masked.</div>
+    </div>
+    @if (Model.Records.Count == 0)
+    {
+        <div class="mv-card-body pt-0 mv-subtle" data-testid="records-empty">Nothing deleted yet.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table mv-table mb-0" data-testid="records-table">
+                <thead><tr><th>When</th><th>Customer</th><th>Deleted</th><th>Why</th><th>By</th></tr></thead>
+                <tbody>
+                    @foreach (var r in Model.Records)
+                    {
+                        <tr data-testid="deletion-record" data-kind="@r.Kind">
+                            <td data-label="When" class="text-nowrap">@Local(r.DeletedAtUtc)</td>
+                            <td data-label="Customer">@r.Subject</td>
+                            <td data-label="Deleted">@r.Summary</td>
+                            <td data-label="Why">@(r.Note ?? "-")</td>
+                            <td data-label="By">@r.DeletedBy</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>

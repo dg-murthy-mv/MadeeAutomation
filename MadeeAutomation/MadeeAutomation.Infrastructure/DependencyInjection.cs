@@ -34,6 +34,7 @@ public static class DependencyInjection
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<ISubscriptionRepository, SubscriptionRepository>();
         services.AddScoped<IReviewRepository, ReviewRepository>();
+        services.AddScoped<ICustomerDataRepository, CustomerDataRepository>();
         services.AddScoped<IAiUsageRecorder, AiUsageRecorder>();
         // Email: Resend when Resend:ApiKey is set; otherwise the pickup folder (tests) or SMTP.
         services.AddSingleton<SmtpEmailSender>();

@@ -4,7 +4,7 @@ namespace MadeeAutomation.Domain.Billing;
 
 /// <summary>
 /// The plan a client is on. Demo = MadeeVision's own demo and test clients: no limits, never ends.
-/// Trial = 15 days with Business features. Starter / Business / Premium are the paid plans.
+/// Trial = 30 days (the "1-month free pilot") with Business features. Starter / Business / Premium are the paid plans.
 /// </summary>
 public enum PlanTier
 {
@@ -46,7 +46,7 @@ public sealed record PlanDefinition(
 /// </summary>
 public static class PlanCatalog
 {
-    public const int TrialDays = 15;
+    public const int TrialDays = 30;
     public const int GraceDays = 3;
 
     public static readonly PlanDefinition Demo = new(PlanTier.Demo, "Demo", null, null, null, true, true, true, true,

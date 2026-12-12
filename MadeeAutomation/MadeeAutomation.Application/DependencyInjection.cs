@@ -51,6 +51,9 @@ public static class DependencyInjection
         services.AddScoped<MadeeAutomation.Application.Reviews.ReviewService>();
         services.AddScoped<MadeeAutomation.Application.Reviews.ReviewReplyWriter>();
 
+        // Privacy: customer data of cancelled clients is deleted 30 days later
+        services.AddScoped<MadeeAutomation.Application.Privacy.DataRetentionRunner>();
+
         // Webhook -> InboundEvents -> background worker pipeline
         services.AddSingleton<InboundSignal>();
         services.AddScoped<InboundEventIngestor>();

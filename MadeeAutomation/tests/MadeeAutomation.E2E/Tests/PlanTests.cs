@@ -6,7 +6,7 @@ using NUnit.Framework;
 namespace MadeeAutomation.E2E.Tests;
 
 /// <summary>
-/// Plans: a new client starts on a 15-day trial; Starter limits staff and channels and locks the extra
+/// Plans: a new client starts on a 30-day trial (the 1-month free pilot); Starter limits staff and channels and locks the extra
 /// booking options; plan emails go to the owner with a copy to MadeeVision; an unrenewed plan pauses the
 /// assistant (one short reply a day); the owner sees the plan in the portal and can ask for one; recording
 /// a payment renews it. World.PlanSalon (4 staff, LINE only) is the client these tests move between plans,
@@ -40,7 +40,7 @@ public class PlanTests : PageTest
     private static List<LineCall> StaffMessages() => GlobalSetup.Fakes.LineCallsFor(World.PlanSalonStaffLineId).ToList();
 
     [Test]
-    public async Task T120_A_new_client_starts_on_a_15_day_free_trial()
+    public async Task T120_A_new_client_starts_on_a_30_day_free_trial()
     {
         await SignInAsync(World.AdminEmail, World.AdminPassword);
         await Page.GotoAsync("/Clients/Create");
@@ -55,10 +55,10 @@ public class PlanTests : PageTest
         var row = (await Db.RowsAsync("SELECT [Plan], PlanEndsAtUtc FROM dbo.ClientConfigs WHERE ClientCode = 'trialsalon'")).Single();
         Assert.That(row["Plan"], Is.EqualTo(1), "Trial");
         var days = ((DateTime)row["PlanEndsAtUtc"]! - DateTime.UtcNow).TotalDays;
-        Assert.That(days, Is.InRange(14.9, 15.1));
+        Assert.That(days, Is.InRange(29.9, 30.1));
 
         await Page.GotoAsync("/Billing?show=trial");
-        await Expect(Page.Locator("[data-testid=billing-row][data-client=trialsalon]")).ToContainTextAsync("Free trial - 15 days left");
+        await Expect(Page.Locator("[data-testid=billing-row][data-client=trialsalon]")).ToContainTextAsync("Free trial - 30 days left");
         // Clients from before plans existed are Demo: no limits.
         await Page.GotoAsync("/Billing?show=demo");
         await Expect(Page.Locator($"[data-testid=billing-row][data-client=glowspa]")).ToContainTextAsync("Demo (no limits)");

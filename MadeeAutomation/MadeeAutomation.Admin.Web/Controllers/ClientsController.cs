@@ -465,6 +465,8 @@ public class ClientsController : Controller
         client.Currency = model.Currency.Trim().ToUpperInvariant();
         client.Vertical = model.Vertical;
         client.Status = model.Status;
+        // Privacy: Cancelled starts the 30-day clock before customer data is deleted; any other status stops it.
+        client.TrackCancellation(DateTime.UtcNow);
         client.MerkaiIntegrationEnabled = model.MerkaiIntegrationEnabled;
         client.PosFirstIntegrationEnabled = model.PosFirstIntegrationEnabled;
         client.KnowledgeBaseText = string.IsNullOrWhiteSpace(model.KnowledgeBaseText) ? null : model.KnowledgeBaseText.Trim();

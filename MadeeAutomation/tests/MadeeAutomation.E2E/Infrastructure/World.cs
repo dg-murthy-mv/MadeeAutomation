@@ -35,6 +35,10 @@ public record SeededClient(Guid Id, string Code, string LineSecret, Guid? Workfl
 ///   taxincluded Thailand, VAT 7% INCLUDED in menu prices; no POS; staff LINE user
 ///   taxadded    India, GST 5% ADDED on top of menu prices; POSFirst connected
 ///   taxform     Thailand, no tax - the test sets and clears it on the client's Edit page
+///   privacyspa  Manila spa with two chat customers and a walk-in, each with messages, logs, bookings,
+///             ratings, review taps, orders and a waitlist entry -> Admin "Customer data" (privacy requests)
+///   gonesalon   CANCELLED 31 days ago, with customer data, credentials and a portal login -> deleted automatically
+///   leavingsalon CANCELLED 25 days ago, with customer data -> MadeeVision reminded, nothing deleted yet
 ///   portalcafe Thailand, NO POS and no staff channel; has client portal users (password World.PortalPassword):
 ///             owner@portalcafe.test, second@portalcafe.test (deactivation test)
 ///
@@ -95,6 +99,16 @@ public static class World
     public const string BillingEmail = "billing@madeevision.test";
     // Review booster: a Manila salon (rating question on, sent at once) whose review links the review tests set
     public static SeededClient ReviewSalon { get; private set; } = null!;
+    // Privacy: customer data requests and the 30-day deletion after a client is cancelled
+    public static SeededClient PrivacySpa { get; private set; } = null!;
+    public static SeededClient GoneSalon { get; private set; } = null!;
+    public static SeededClient LeavingSalon { get; private set; } = null!;
+    public const string PrivacyMariaId = "psid-maria-0000004821";          // Messenger
+    public static readonly string PrivacyJoseId = "U" + new string('j', 32); // LINE
+    public const string PrivacyWalkInPhone = "0917 123 4567";
+    public const string GoneSalonPortalEmail = "owner@gonesalon.test";
+    public static readonly string GoneCustomerId = "U" + new string('z', 32);
+    public static readonly string LeavingCustomerId = "U" + new string('y', 32);
     public const string ReviewSalonPortalEmail = "owner@reviewsalon.test";
     public static readonly string TaxStaffLineId = "U" + new string('e', 32);
     public static readonly string ButtonCafeStaffLineId = "U" + new string('d', 32);
@@ -393,6 +407,36 @@ public static class World
         await AddStaffAsync(db, ReviewSalon.Id, "Bea", "F", "Stylist", home: false, sort: 0, trim);
         await AddAdminAsync(db, ReviewSalonPortalEmail, "Review Salon Owner", PortalPassword, ReviewSalon.Id);
 
+        // ---- Privacy: a spa whose customers ask for their data to be deleted ----
+        PrivacySpa = await AddClientAsync(db, "privacyspa", "E2E Privacy Spa", ClientStatus.Active, Encrypted(Line("privacyspa-secret", "privacyspa-token")),
+            "privacyspa-secret", withWorkflow: true, country: "PH", currency: "PHP", timeZone: "Asia/Manila");
+        await db.ExecAsync("UPDATE dbo.ClientConfigs SET Vertical = 5 WHERE Id = @id;", ("@id", PrivacySpa.Id));
+        await SeedCustomerAsync(db, PrivacySpa, "messenger", PrivacyMariaId, "Maria Santos", 1);
+        await SeedCustomerAsync(db, PrivacySpa, "line", PrivacyJoseId, "Jose Cruz", 2);
+        // A walk-in typed in by staff: same name as the Messenger customer, no chat id, a phone number.
+        await db.ExecAsync(@"
+            INSERT INTO dbo.Bookings (Id, ClientConfigId, BookingNumber, Reference, Source, Channel, CustomerId, CustomerName, CustomerPhone, ServiceName,
+                DurationMinutes, StaffName, StaffPreference, StartUtc, EndUtc, BusyFromUtc, BusyUntilUtc, LocalDate, AtHome, Status, CreatedAtUtc)
+            VALUES (NEWID(), @c, 900, 'BK-0900', 'staff', '', NULL, 'Maria Santos', @phone, 'Foot spa', 60, 'Bea', 'any',
+                DATEADD(DAY, 2, SYSUTCDATETIME()), DATEADD(MINUTE, 60, DATEADD(DAY, 2, SYSUTCDATETIME())),
+                DATEADD(DAY, 2, SYSUTCDATETIME()), DATEADD(MINUTE, 60, DATEADD(DAY, 2, SYSUTCDATETIME())),
+                CAST(DATEADD(DAY, 2, SYSUTCDATETIME()) AS date), 0, 2, SYSUTCDATETIME());",
+            ("@c", PrivacySpa.Id), ("@phone", PrivacyWalkInPhone));
+
+        // ---- Privacy: cancelled 31 days ago - WebApi deletes its customer data on its first check ----
+        GoneSalon = await AddClientAsync(db, "gonesalon", "E2E Gone Salon", ClientStatus.Cancelled, Encrypted(Line("gonesalon-secret", "gonesalon-token")),
+            "gonesalon-secret", withWorkflow: true, staffEmail: "alerts@gonesalon.test", country: "PH", currency: "PHP", timeZone: "Asia/Manila",
+            staffLine: "U" + new string('x', 32));
+        await db.ExecAsync("UPDATE dbo.ClientConfigs SET CancelledAtUtc = DATEADD(DAY, -31, SYSUTCDATETIME()) WHERE Id = @id;", ("@id", GoneSalon.Id));
+        await SeedCustomerAsync(db, GoneSalon, "line", GoneCustomerId, "Liza Reyes", 1);
+        await AddAdminAsync(db, GoneSalonPortalEmail, "Gone Salon Owner", PortalPassword, GoneSalon.Id);
+
+        // ---- Privacy: cancelled 25 days ago - 5 days left: MadeeVision is reminded, nothing is deleted ----
+        LeavingSalon = await AddClientAsync(db, "leavingsalon", "E2E Leaving Salon", ClientStatus.Cancelled, Encrypted(Line("leavingsalon-secret", "leavingsalon-token")),
+            "leavingsalon-secret", withWorkflow: true, country: "PH", currency: "PHP", timeZone: "Asia/Manila");
+        await db.ExecAsync("UPDATE dbo.ClientConfigs SET CancelledAtUtc = DATEADD(DAY, -25, SYSUTCDATETIME()) WHERE Id = @id;", ("@id", LeavingSalon.Id));
+        await SeedCustomerAsync(db, LeavingSalon, "line", LeavingCustomerId, "Ana Lim", 1);
+
         // Old rows hold plain JSON - the app must still read them (and encrypt on the next save).
         Legacy = await AddClientAsync(db, "legacy", "E2E Legacy", ClientStatus.Active,
             Line("legacy-secret", "legacy-token").ToJson(), "legacy-secret", withWorkflow: true);
@@ -423,6 +467,59 @@ public static class World
         }
 
         return new SeededClient(id, code, secret, workflowId);
+    }
+
+    /// <summary>
+    /// One chat customer with something in every table that holds customer data: 2 messages, 1 assistant log,
+    /// a saved chat, a completed booking with a 5-star rating (+ its feedback message and a review-link tap),
+    /// an order with one item, and a waitlist entry. The client needs a workflow (the log points at it).
+    /// </summary>
+    private static async Task SeedCustomerAsync(TestDatabase db, SeededClient client, string channel, string customerId, string name, int number)
+    {
+        var c = client.Id;
+        for (var i = 0; i < 2; i++)
+            await db.ExecAsync(@"
+                INSERT INTO dbo.InboundEvents (Id, ClientConfigId, Channel, ExternalEventId, CustomerId, CustomerName, Kind, MessageText, Status, Attempts, ReceivedAtUtc)
+                VALUES (NEWID(), @c, @ch, @ext, @cust, @name, 'text', 'Hi, may slot pa ba bukas?', 3, 1, DATEADD(HOUR, -@h, SYSUTCDATETIME()));",
+                ("@c", c), ("@ch", channel), ("@ext", $"privacy-{client.Code}-{number}-{i}"), ("@cust", customerId), ("@name", name), ("@h", 5 - i));
+
+        await db.ExecAsync(@"
+            INSERT INTO dbo.ExecutionLogs (Id, WorkflowDefinitionId, ClientConfigId, Channel, CustomerId, Status, TriggerPayloadJson, ResultSummary, RetryCount, StartedAtUtc, CompletedAtUtc)
+            VALUES (NEWID(), @w, @c, @ch, @cust, 3, '{""text"":""Hi, may slot pa ba bukas?""}', 'Replied', 0, DATEADD(HOUR, -4, SYSUTCDATETIME()), DATEADD(HOUR, -4, SYSUTCDATETIME()));",
+            ("@w", client.WorkflowId), ("@c", c), ("@ch", channel), ("@cust", customerId));
+
+        await db.ExecAsync(@"
+            INSERT INTO dbo.Conversations (Id, ClientConfigId, Channel, CustomerId, State, Language, UpdatedAtUtc)
+            VALUES (NEWID(), @c, @ch, @cust, '', 'en', SYSUTCDATETIME());",
+            ("@c", c), ("@ch", channel), ("@cust", customerId));
+
+        var bookingId = Guid.NewGuid();
+        await db.ExecAsync(@"
+            INSERT INTO dbo.Bookings (Id, ClientConfigId, BookingNumber, Reference, Source, Channel, CustomerId, CustomerName, ServiceName,
+                DurationMinutes, StaffName, StaffPreference, StartUtc, EndUtc, BusyFromUtc, BusyUntilUtc, LocalDate, AtHome, Status,
+                FeedbackRating, FeedbackComment, FeedbackAtUtc, ReviewAskedAtUtc, CreatedAtUtc)
+            VALUES (@id, @c, @n, @ref, 'chat', @ch, @cust, @name, 'Swedish massage', 60, 'Bea', 'any',
+                DATEADD(DAY, -3, SYSUTCDATETIME()), DATEADD(MINUTE, 60, DATEADD(DAY, -3, SYSUTCDATETIME())),
+                DATEADD(DAY, -3, SYSUTCDATETIME()), DATEADD(MINUTE, 60, DATEADD(DAY, -3, SYSUTCDATETIME())),
+                CAST(DATEADD(DAY, -3, SYSUTCDATETIME()) AS date), 0, 3, 5, 'Very relaxing', DATEADD(DAY, -2, SYSUTCDATETIME()),
+                DATEADD(DAY, -2, SYSUTCDATETIME()), DATEADD(DAY, -4, SYSUTCDATETIME()));
+            INSERT INTO dbo.BookingMessages (Id, ClientConfigId, BookingId, Kind, DueUtc, SentAtUtc, CreatedAtUtc)
+            VALUES (NEWID(), @c, @id, 'feedback', DATEADD(DAY, -2, SYSUTCDATETIME()), DATEADD(DAY, -2, SYSUTCDATETIME()), SYSUTCDATETIME());
+            INSERT INTO dbo.ReviewClicks (Id, ClientConfigId, BookingId, Site, ClickedAtUtc)
+            VALUES (NEWID(), @c, @id, 'google', DATEADD(DAY, -2, SYSUTCDATETIME()));",
+            ("@id", bookingId), ("@c", c), ("@n", number), ("@ref", $"BK-{number:0000}"), ("@ch", channel), ("@cust", customerId), ("@name", name));
+
+        var orderId = Guid.NewGuid();
+        await db.ExecAsync(@"
+            INSERT INTO dbo.Orders (Id, ClientConfigId, OrderNumber, Reference, Channel, CustomerId, CustomerName, CustomerMessage, Currency, Total, OrderDate, Status, CreatedAtUtc)
+            VALUES (@id, @c, @n, @ref, @ch, @cust, @name, '1 massage oil', 'PHP', 350, CAST(SYSUTCDATETIME() AS date), 3, SYSUTCDATETIME());
+            INSERT INTO dbo.OrderItems (Id, OrderId, Name, Quantity, UnitPrice, LineTotal) VALUES (NEWID(), @id, 'Massage oil', 1, 350, 350);",
+            ("@id", orderId), ("@c", c), ("@n", number), ("@ref", $"ORD-{number:0000}"), ("@ch", channel), ("@cust", customerId), ("@name", name));
+
+        await db.ExecAsync(@"
+            INSERT INTO dbo.WaitlistEntries (Id, ClientConfigId, ServiceItemId, ServiceName, Preference, Channel, CustomerId, CustomerName, Status, CreatedAtUtc)
+            VALUES (NEWID(), @c, NEWID(), 'Swedish massage', 'any', @ch, @cust, @name, 1, SYSUTCDATETIME());",
+            ("@c", c), ("@ch", channel), ("@cust", customerId), ("@name", name));
     }
 
     private static async Task<Guid> AddServiceAsync(TestDatabase db, Guid clientId, string name, string category, int minutes, decimal price,

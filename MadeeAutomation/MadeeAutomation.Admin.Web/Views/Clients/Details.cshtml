@@ -36,6 +36,7 @@
         <a class="btn btn-outline-secondary" asp-action="Edit" asp-route-id="@client.Id" data-testid="edit-client">Edit client &amp; credentials</a>
         <a class="btn btn-outline-secondary" asp-controller="ExecutionLogs" asp-action="Index" asp-route-clientConfigId="@client.Id" data-testid="view-logs">View Execution Logs</a>
         <a class="btn btn-outline-secondary" asp-controller="InboundEvents" asp-action="Index" asp-route-clientConfigId="@client.Id" data-testid="view-inbound">Inbound events</a>
+        <a class="btn btn-outline-secondary" asp-controller="CustomerData" asp-action="Index" asp-route-clientConfigId="@client.Id" data-testid="customer-data">Customer data</a>
         <a class="btn btn-primary" asp-action="CreateWorkflow" asp-route-clientConfigId="@client.Id" data-testid="new-workflow">+ New Workflow</a>
     </div>
 </div>
@@ -43,6 +44,35 @@
 @if (Model.SettingsError is not null)
 {
     <div class="alert alert-danger" data-testid="settings-error">@Model.SettingsError</div>
+}
+
+@{
+    // Privacy: what happens to this client's customer data (see Domain/Privacy/DataRetention.cs)
+    string RetentionDay(DateTime utc) => LocalTime.ToLocal(utc, client.TimeZoneId).ToString("ddd d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+    var deleteOn = MadeeAutomation.Domain.Privacy.DataRetention.DeleteOnUtc(client);
+    var planState = SubscriptionStatus.Of(client, DateTime.UtcNow);
+}
+@if (client.DataDeletedAtUtc is { } dataDeletedAt)
+{
+    <div class="alert alert-secondary" data-testid="retention-done">
+        This client's customer data was permanently deleted on <strong>@RetentionDay(dataDeletedAt)</strong>, and its channel credentials and portal logins were removed.
+        <a asp-controller="CustomerData" asp-action="Index" asp-route-clientConfigId="@client.Id">See the record</a>
+    </div>
+}
+else if (deleteOn is { } due)
+{
+    <div class="alert alert-warning" data-testid="retention-warning">
+        This client is <strong>cancelled</strong>. All its customer data (messages, bookings, orders, ratings) will be permanently deleted on
+        <strong data-testid="retention-date">@RetentionDay(due)</strong>, as the privacy policy promises. To keep it, set the status back to Trial or Active.
+    </div>
+}
+else if (planState.State == SubscriptionState.Paused && planState.PausesAtUtc is { } pausedSince && DateTime.UtcNow - pausedSince > TimeSpan.FromDays(30))
+{
+    <div class="alert alert-info" data-testid="retention-hint">
+        The plan was not renewed and the assistant has been paused since @RetentionDay(pausedSince).
+        If this client is not coming back, set its status to <strong>Cancelled</strong>: its customer data is then deleted
+        @MadeeAutomation.Domain.Privacy.DataRetention.DaysAfterCancel days later, as the privacy policy promises.
+    </div>
 }
 
 <div class="mv-card mv-card-body mb-4" data-testid="channels-card">

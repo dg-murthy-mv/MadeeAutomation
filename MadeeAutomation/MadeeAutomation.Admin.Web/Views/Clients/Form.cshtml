@@ -114,6 +114,7 @@
             <div class="col-md-2 mb-3">
                 <label asp-for="Status" class="form-label"></label>
                 <select asp-for="Status" class="form-select" asp-items="Html.GetEnumSelectList<ClientStatus>()"></select>
+                <div class="form-text" data-testid="status-help">Cancelled: customer data is deleted @MadeeAutomation.Domain.Privacy.DataRetention.DaysAfterCancel days later.</div>
             </div>
         </div>
 

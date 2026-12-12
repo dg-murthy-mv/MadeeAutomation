@@ -35,6 +35,7 @@ public class AutomationDbContext : DbContext
     public DbSet<SubscriptionPayment> SubscriptionPayments => Set<SubscriptionPayment>();
     public DbSet<SubscriptionNotice> SubscriptionNotices => Set<SubscriptionNotice>();
     public DbSet<ReviewClick> ReviewClicks => Set<ReviewClick>();
+    public DbSet<DataDeletionRecord> DataDeletionRecords => Set<DataDeletionRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -257,6 +258,18 @@ public class AutomationDbContext : DbContext
             entity.ToTable("ReviewClicks");
             entity.HasIndex(c => new { c.ClientConfigId, c.ClickedAtUtc });
             entity.Property(c => c.Site).HasMaxLength(20).IsRequired();
+        });
+
+        // ---- Privacy: proof of deletions (no customer details in it) ----
+        modelBuilder.Entity<DataDeletionRecord>(entity =>
+        {
+            entity.ToTable("DataDeletionRecords");
+            entity.HasIndex(r => new { r.ClientConfigId, r.DeletedAtUtc });
+            entity.Property(r => r.Kind).HasMaxLength(20).IsRequired();
+            entity.Property(r => r.Subject).HasMaxLength(200).IsRequired();
+            entity.Property(r => r.Summary).HasMaxLength(500).IsRequired();
+            entity.Property(r => r.Note).HasMaxLength(300);
+            entity.Property(r => r.DeletedBy).HasMaxLength(256).IsRequired();
         });
 
         modelBuilder.Entity<SubscriptionNotice>(entity =>
